@@ -2,7 +2,7 @@
 // It tries the internet first, so you always get the newest page,
 // and falls back to the saved copy when you are offline.
 
-var CACHE = "to-moon-v1";
+var CACHE = "to-moon-v2";
 
 self.addEventListener("install", function () {
   self.skipWaiting();
