@@ -1043,6 +1043,11 @@ function plainDownload(filename, payload) {
 function exportBackup() {
   var filename = backupFilename();
   var payload = backupPayload();
+  if (window.YotsubaAndroid && typeof window.YotsubaAndroid.saveBackup === "function") {
+    window.YotsubaAndroid.saveBackup(filename, payload);
+    showToast("Choose where to save your backup");
+    return;
+  }
   if (window.claude && typeof window.claude.use === "function") {
     window.claude.use("downloads").then(function(downloads){
       if (!downloads) { plainDownload(filename, payload); return; }

@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.yotsuba.discipline'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.yotsuba.discipline'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.18.0'
+}
+
+def repositoryRoot = rootProject.projectDir.parentFile
+def webAssets = file('src/main/assets')
+
+tasks.register('syncWebAssets', Sync) {
+    from(repositoryRoot) {
+        include 'index.html', 'manifest.json', 'sw.js', 'blackhole.mp4', 'icon.svg', 'icon-192.png', 'icon-512.png'
+    }
+    into(webAssets)
+}
+
+tasks.named('preBuild').configure {
+    dependsOn tasks.named('syncWebAssets')
+}

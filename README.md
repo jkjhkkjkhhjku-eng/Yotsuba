@@ -21,6 +21,10 @@ The backup contains personal tracker data. Store it somewhere private. If you pr
 
 The optional AI chat is separate from tracker storage. When configured, only chat messages you send are sent to the PC endpoint you provide.
 
+## Android APK
+
+The `android/` project packages the web app locally for Android. Follow [android/README.md](android/README.md) to build or install it. The Android app keeps its own local tracker data, separate from browser data.
+
 ## Customize
 
 Use **Customize your habits** below the daily checklist to add, archive, or restore habits. New habits can include an area or skill label. The **Points** tab controls point values, rewards, and data backups.
