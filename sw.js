@@ -1,8 +1,8 @@
-// Simple service worker for To Moon.
+// Simple service worker for Yotsuba.
 // It tries the internet first, so you always get the newest page,
 // and falls back to the saved copy when you are offline.
 
-var CACHE = "to-moon-v2";
+var CACHE = "yotsuba-v4";
 
 self.addEventListener("install", function () {
   self.skipWaiting();
@@ -24,7 +24,7 @@ self.addEventListener("fetch", function (event) {
   if (req.method !== "GET") return;               // only handle normal page loads
   if (req.headers.has("range")) return;           // let the background video stream normally
   var url = new URL(req.url);
-  if (url.origin !== self.location.origin) return; // leave Firebase and other sites alone
+  if (url.origin !== self.location.origin) return; // leave third-party requests alone
 
   event.respondWith(
     fetch(req).then(function (res) {
