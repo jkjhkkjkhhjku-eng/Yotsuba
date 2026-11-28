@@ -4,13 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Yotsuba</title>
+<meta name="description" content="A private, personal discipline tracker for habits, focus sessions, tasks, and steady progress.">
 <meta name="theme-color" content="#050505">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Yotsuba">
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon-192.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script>
   if ('serviceWorker' in navigator) {
@@ -20,9 +21,6 @@
   }
 </script>
 
-<!-- Firebase (compat build, served from cdnjs). -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.5/firebase-app-compat.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.5/firebase-firestore-compat.min.js"></script>
 <style>
   :root {
     --bg: #050505;
@@ -79,6 +77,7 @@
   }
 
   * { box-sizing: border-box; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
   #bgVideo {
     position: fixed;
@@ -631,8 +630,24 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding-bottom: 90px;
+    padding-bottom: 32px;
   }
+  .todo-composer { margin-bottom: 18px; }
+  .todo-composer input, .todo-composer select { min-width: 0; }
+  .todo-compose-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(112px, .6fr); gap: 8px; margin-top: 8px; }
+  .todo-compose-row .btn { margin-top: 0; }
+  .todo-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .todo-tag { color: var(--text-muted); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+  .todo-tag.priority-high { color: var(--coral); }
+  .todo-tag.due-overdue { color: var(--coral); }
+  .todo-actions { display: flex; align-items: center; gap: 4px; }
+  .todo-edit, .todo-del { flex: 0 0 auto; background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 16px; padding: 5px; }
+  .todo-editor { display: grid; flex: 1; min-width: 0; grid-template-columns: 1fr; gap: 7px; }
+  .todo-editor-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .todo-editor-actions { display: flex; gap: 6px; }
+  .todo-editor-actions .btn { width: auto; margin-top: 0; padding: 7px 10px; }
+  .todo-count { margin: -10px 0 16px; color: var(--text-muted); font-size: 12px; }
+  @media (max-width: 420px) { .todo-compose-row { grid-template-columns: 1fr; } .todo-compose-row .btn { width: 100%; } }
   .todo-pill {
     display: flex;
     align-items: center;
@@ -741,27 +756,6 @@
   }
   .todo-completed-toggle.open .chev { transform: rotate(180deg); }
 
-  .todo-fab {
-    position: fixed;
-    right: 20px;
-    bottom: calc(22px + env(safe-area-inset-bottom, 0px));
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    background: var(--todo-accent);
-    color: var(--todo-accent-ink);
-    border: none;
-    font-size: 26px;
-    line-height: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    box-shadow: 0 6px 20px rgba(0,0,0,0.45);
-    z-index: 40;
-    transition: transform 0.12s ease;
-  }
-  .todo-fab:active { transform: scale(0.9); }
 
   #toast {
     position: fixed;
@@ -799,7 +793,7 @@
 </style>
 </head>
 <body>
-<video id="bgVideo" autoplay muted loop playsinline preload="auto" aria-hidden="true">
+<video id="bgVideo" muted loop playsinline preload="none" aria-hidden="true">
   <source src="blackhole.mp4" type="video/mp4">
 </video>
 <div id="bgScrim" aria-hidden="true"></div>
@@ -808,8 +802,8 @@
     <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle theme">◐</button>
     <h1>Yotsuba</h1>
     <div class="sub">Improve in silence</div>
-    <div class="sync-status" id="syncStatus">● Local only</div>
-    <nav class="tabs" id="tabs"></nav>
+    <div class="sync-status" id="storageStatus">● Saved on this device</div>
+    <nav class="tabs" id="tabs" aria-label="Main navigation"></nav>
   </header>
   <main id="content"></main>
 </div>
@@ -929,6 +923,8 @@ var REWARDS_DEFAULT = [
 // ---------- Storage ----------
 
 var STORE_KEY = "ayanokoji_tracker_v1";
+var storageAvailable = true;
+var storageWarning = "";
 var state = {
   habits: {}, metrics: {}, theme: null, myBooks: [],
   customHabits: [],
@@ -945,16 +941,18 @@ var state = {
 // the live `state`, filling in defaults for anything missing.
 function applyState(data) {
   if (!data) return;
-  state.habits = data.habits || {};
+  state.habits = data.habits && typeof data.habits === "object" && !Array.isArray(data.habits) ? data.habits : {};
   state.customHabits = Array.isArray(data.customHabits) ? data.customHabits : [];
-  state.metrics = data.metrics || {};
+  state.metrics = data.metrics && typeof data.metrics === "object" && !Array.isArray(data.metrics) ? data.metrics : {};
   state.theme = data.theme || null;
-  state.myBooks = data.myBooks || [];
-  state.points = data.points || { balance: 0, transactions: [] };
-  state.missions = data.missions || [];
-  state.rewards = data.rewards || [];
-  state.todos = data.todos || [];
-  state.focusSessions = data.focusSessions || [];
+  state.myBooks = Array.isArray(data.myBooks) ? data.myBooks : [];
+  state.points = Object.assign({ balance: 0, transactions: [] }, data.points || {});
+  if (typeof state.points.balance !== "number" || !isFinite(state.points.balance)) state.points.balance = 0;
+  if (!Array.isArray(state.points.transactions)) state.points.transactions = [];
+  state.missions = Array.isArray(data.missions) ? data.missions : [];
+  state.rewards = Array.isArray(data.rewards) ? data.rewards : [];
+  state.todos = Array.isArray(data.todos) ? data.todos : [];
+  state.focusSessions = Array.isArray(data.focusSessions) ? data.focusSessions : [];
   var focusDefaults = { durationSec: 25 * 60, remainingSec: 25 * 60, running: false, endTs: null, taskId: null };
   state.focus = Object.assign({}, focusDefaults, data.focus || {});
   if (state.focus.running && state.focus.endTs) {
@@ -966,21 +964,28 @@ function applyState(data) {
   state.pointsConfig = Object.assign({}, POINTS_CONFIG_DEFAULT, savedCfg, {
     habitOverrides: Object.assign({}, POINTS_CONFIG_DEFAULT.habitOverrides, savedCfg.habitOverrides || {})
   });
-  METRICS.forEach(function(m) { if (!state.metrics[m.id]) state.metrics[m.id] = []; });
+  METRICS.forEach(function(m) { if (!Array.isArray(state.metrics[m.id])) state.metrics[m.id] = []; });
 }
 
 function load() {
-  var isFirstRun = !localStorage.getItem(STORE_KEY);
+  var raw = null;
   try {
-    var raw = localStorage.getItem(STORE_KEY);
+    raw = localStorage.getItem(STORE_KEY);
     if (raw) applyState(JSON.parse(raw));
-  } catch (e) { /* start fresh */ }
+  } catch (e) {
+    if (raw) {
+      storageWarning = "Saved data needs recovery";
+      showToast("Saved data could not be read. Restore a backup from the Points tab.");
+    } else {
+      storageAvailable = false;
+    }
+  }
   METRICS.forEach(function(m) { if (!state.metrics[m.id]) state.metrics[m.id] = []; });
   if (!state.pointsConfig) state.pointsConfig = Object.assign({}, POINTS_CONFIG_DEFAULT, { habitOverrides: {} });
   if (state.focus.running && state.focus.remainingSec <= 0) {
     completeFocusSession(true); // finished while the app was closed — log it quietly
   }
-  if (isFirstRun) {
+  if (!raw && storageAvailable) {
     state.myBooks.push({ title: "The 48 Laws of Power — Robert Greene" });
     if (STARTING_BALANCE) {
       state.points.balance = STARTING_BALANCE;
@@ -990,12 +995,25 @@ function load() {
 }
 
 function save() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
-  catch (e) { showToast("Could not save — storage unavailable"); }
-  scheduleDbSave();
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+    storageAvailable = true;
+    storageWarning = "";
+  } catch (e) {
+    storageAvailable = false;
+    showToast("Could not save — browser storage is unavailable");
+  }
+  updateStorageStatus();
 }
 
-// ---------- Manual backup (independent of both localStorage and the db sync) ----------
+function updateStorageStatus() {
+  var elm = document.getElementById("storageStatus");
+  if (!elm) return;
+  elm.textContent = storageWarning ? "● " + storageWarning : storageAvailable ? "● Saved on this device" : "● Browser storage unavailable";
+  elm.style.color = storageWarning || !storageAvailable ? "var(--coral)" : "var(--text-muted)";
+}
+
+// ---------- Manual backup for moving data between browsers ----------
 
 function backupFilename() {
   var d = new Date();
@@ -1044,7 +1062,22 @@ function importBackupFile(file) {
     try {
       var parsed = JSON.parse(reader.result);
       var data = parsed && parsed.state ? parsed.state : parsed; // accept raw state too
-      if (!data || typeof data !== "object") throw new Error("bad file");
+      if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("bad file");
+      var knownKeys = ["habits", "metrics", "todos", "points", "focus", "focusSessions", "customHabits"];
+      if (!knownKeys.some(function(key){ return Object.prototype.hasOwnProperty.call(data, key); })) throw new Error("unrecognized backup");
+      ["habits", "metrics", "points", "focus", "pointsConfig"].forEach(function(key){
+        if (data[key] != null && (typeof data[key] !== "object" || Array.isArray(data[key]))) throw new Error("invalid " + key);
+      });
+      ["todos", "customHabits", "missions", "rewards", "focusSessions", "myBooks"].forEach(function(key){
+        if (data[key] != null && !Array.isArray(data[key])) throw new Error("invalid " + key);
+      });
+      if (data.points && data.points.transactions != null && !Array.isArray(data.points.transactions)) throw new Error("invalid transactions");
+      if (Array.isArray(data.customHabits) && !data.customHabits.every(function(h){
+        return h && typeof h.id === "string" && typeof h.title === "string" &&
+          (!h.activePeriods || (Array.isArray(h.activePeriods) && h.activePeriods.every(function(p){ return p && typeof p.start === "string" && (!p.end || typeof p.end === "string"); })));
+      })) throw new Error("invalid custom habits");
+      if (Array.isArray(data.todos) && !data.todos.every(function(t){ return t && typeof t.id === "string" && typeof t.text === "string"; })) throw new Error("invalid tasks");
+      if (!window.confirm("Restore this backup over the data saved in this browser? Download a backup of your current data first if you want to keep it.")) return;
       applyState(data);
       save();
       render();
@@ -1057,149 +1090,10 @@ function importBackupFile(file) {
   reader.readAsText(file);
 }
 
-// ---------- Online sync ----------
-// localStorage above is the fast, always-available cache. On top of that,
-// state is mirrored to ONE online document so it follows you across devices.
-// Two possible backends, tried in this order:
-//   1. Firebase Firestore — your own project, works anywhere (local file,
-//      any host, an APK wrapper). Activates once FIREBASE_CONFIG is filled in.
-//   2. Claude Artifact "db" capability — only works when opened as this
-//      hosted claude.ai page. Used automatically as a fallback until you
-//      set up Firebase.
-// Both expose the same doc.get()/.set()/.onSnapshot() shape, so the same
-// save/subscribe logic below works for either one unchanged.
-
-// ---- Fill these in from your OWN Firebase project to switch sync to it ----
-// Firebase console (console.firebase.google.com) -> Project settings ->
-// General -> "Your apps" -> Web app (</>) -> copy the firebaseConfig object.
-var FIREBASE_CONFIG = {
-  apiKey: "AIzaSyANCZhz9DycTqerGr8QgD-3YX0Fsb60oQU",
-  authDomain: "habit-tracker-v2-31361.firebaseapp.com",
-  projectId: "habit-tracker-v2-31361",
-  storageBucket: "habit-tracker-v2-31361.firebasestorage.app",
-  messagingSenderId: "503231379676",
-  appId: "1:503231379676:web:0617b051f299622d169c19"
-};
-// Any path you like — this is the ONE document every device reads/writes.
-// Pick your own long random id and use the exact same one in your Firestore
-// security rule (see setup notes). Anyone who has your config AND this exact
-// path can read/write this doc, so keep it unguessable and don't reuse this
-// pattern for anything sensitive.
-var FIREBASE_DOC_PATH = "trackers/roof76c8o8m92kq06xq7vr9ije8u";
-
-function firebaseConfigured() {
-  return !!(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.apiKey.indexOf("YOUR_") !== 0
-    && FIREBASE_DOC_PATH.indexOf("REPLACE-WITH") === -1);
-}
-
-function initFirebaseSync() {
-  try {
-    if (typeof firebase === "undefined" || !firebase.initializeApp) { setSyncStatus("offline"); return; }
-    if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
-    var ref = firebase.firestore().doc(FIREBASE_DOC_PATH);
-    ref.get().then(function(snap){
-      dbDoc = ref;
-      if (snap.exists && snap.data()) {
-        applyingRemote = true;
-        applyState(snap.data());
-        applyingRemote = false;
-        try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
-        render();
-      } else {
-        flushDbSave(); // seed the online doc with what we have locally
-      }
-      subscribeDb();
-      setSyncStatus("online");
-    }).catch(function(e){ setSyncStatus("error", describeErr(e)); });
-  } catch (e) {
-    setSyncStatus("error", describeErr(e));
-  }
-}
-
-function initSync() {
-  if (firebaseConfigured()) { initFirebaseSync(); return; }
-  initDb(); // falls back to the Claude Artifact "db" capability, if any
-}
-
-var dbDoc = null;
-var dbSaveTimer = null;
-var dbWriteInProgress = false;
-var dbWritePending = false;
-var applyingRemote = false;
-
-function describeErr(e) {
-  if (!e) return "";
-  try { console.error("Sync problem:", e); } catch (x) {}
-  var code = e.code ? String(e.code) : "";
-  var msg = e.message ? String(e.message) : String(e);
-  return (code || msg).slice(0, 80);
-}
-
-function setSyncStatus(status, detail) {
-  var elm = document.getElementById("syncStatus");
-  if (!elm) return;
-  if (status === "online") { elm.textContent = "● Synced online"; elm.style.color = "var(--success)"; }
-  else if (status === "error") { elm.textContent = "● Sync error — saving locally" + (detail ? " (" + detail + ")" : ""); elm.style.color = "var(--coral)"; }
-  else { elm.textContent = "● Local only"; elm.style.color = "var(--text-muted)"; }
-}
-
-function scheduleDbSave() {
-  if (!dbDoc || applyingRemote) return;
-  clearTimeout(dbSaveTimer);
-  dbSaveTimer = setTimeout(flushDbSave, 500);
-}
-
-function flushDbSave() {
-  if (!dbDoc) return;
-  if (dbWriteInProgress) { dbWritePending = true; return; }
-  dbWriteInProgress = true;
-  var snapshot = JSON.parse(JSON.stringify(state));
-  dbDoc.set(snapshot).then(function(){
-    dbWriteInProgress = false;
-    setSyncStatus("online");
-    if (dbWritePending) { dbWritePending = false; flushDbSave(); }
-  }).catch(function(e){
-    dbWriteInProgress = false;
-    setSyncStatus("error", describeErr(e));
-    if (dbWritePending) { dbWritePending = false; flushDbSave(); }
-  });
-}
-
-function subscribeDb() {
-  if (!dbDoc) return;
-  dbDoc.onSnapshot(function(snap){
-    if (!snap.exists) return;
-    if (snap.metadata.hasPendingWrites) return; // this is our own write echoing back
-    applyingRemote = true;
-    applyState(snap.data());
-    applyingRemote = false;
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
-    render();
-  }, function(e){
-    setSyncStatus("error", describeErr(e));
-  });
-}
-
-function initDb() {
-  if (!window.claude || typeof window.claude.use !== "function") { setSyncStatus("offline"); return; }
-  window.claude.use("db").then(function(db){
-    if (!db) { setSyncStatus("offline"); return; }
-    var ref = db.doc("app/state");
-    ref.get().then(function(snap){
-      dbDoc = ref;
-      if (snap.exists && snap.data()) {
-        applyingRemote = true;
-        applyState(snap.data());
-        applyingRemote = false;
-        try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
-        render();
-      } else {
-        flushDbSave(); // seed the online doc with what we have locally
-      }
-      subscribeDb();
-      setSyncStatus("online");
-    }).catch(function(){ setSyncStatus("error"); });
-  }).catch(function(){ setSyncStatus("offline"); });
+// Personal tracking data stays in this browser. Cross-device transfer uses
+// an explicit backup file so one public app deployment never shares a database.
+function initStorageStatus() {
+  updateStorageStatus();
 }
 
 // ---------- Private Points engine ----------
@@ -1275,7 +1169,7 @@ function habitStreak(habitId) {
   // if today not done yet, start counting from yesterday
   var todayDone = state.habits[d] && state.habits[d][habitId];
   if (!todayDone) d = addDays(d, -1);
-  while (state.habits[d] && state.habits[d][habitId]) {
+  while (habitDefinitionsForDate(d).some(function(h){ return h.id === habitId; }) && state.habits[d] && state.habits[d][habitId]) {
     streak++;
     d = addDays(d, -1);
   }
@@ -1284,13 +1178,37 @@ function habitStreak(habitId) {
 
 function completionRate(dateStr) {
   var rec = state.habits[dateStr] || {};
-  var habits = trackedHabits();
+  var habits = habitDefinitionsForDate(dateStr);
   var done = habits.filter(function(h){ return rec[h.id]; }).length;
   return { done: done, total: habits.length };
 }
 
 function trackedHabits() {
-  return HABITS.concat(state.customHabits.filter(function(h){ return h.active !== false; }));
+  return habitDefinitionsForDate(todayStr());
+}
+
+function habitDefinitionsForDate(dateStr) {
+  var custom = state.customHabits.filter(function(h){
+    if (Array.isArray(h.activePeriods)) {
+      return h.activePeriods.some(function(period){ return period.start <= dateStr && (!period.end || dateStr < period.end); });
+    }
+    return h.active !== false;
+  });
+  return HABITS.concat(custom);
+}
+
+function longestHabitStreak(habitId) {
+  var dates = Object.keys(state.habits).filter(function(date){
+    return state.habits[date] && state.habits[date][habitId] &&
+      habitDefinitionsForDate(date).some(function(h){ return h.id === habitId; });
+  }).sort();
+  var best = 0, current = 0, previous = null;
+  dates.forEach(function(date){
+    current = previous && daysBetween(previous, date) === 1 ? current + 1 : 1;
+    if (current > best) best = current;
+    previous = date;
+  });
+  return best;
 }
 
 function renderHabitManager() {
@@ -1311,9 +1229,10 @@ function renderHabitManager() {
     var name = title.value.trim();
     var category = area.value.trim();
     if (!name) { showToast("Enter a habit name first"); title.focus(); return; }
-    var duplicate = trackedHabits().some(function(h){ return h.title.toLowerCase() === name.toLowerCase(); });
-    if (duplicate) { showToast("That habit is already on your list"); title.focus(); return; }
-    state.customHabits.push({ id: uid(), title: name, trait: category || "Personal", active: true });
+    var duplicate = HABITS.concat(state.customHabits).some(function(h){ return h.title.toLowerCase() === name.toLowerCase(); });
+    if (duplicate) { showToast("That habit already exists. Restore it if it is archived."); title.focus(); return; }
+    state.customHabits.push({ id: uid(), title: name, trait: category || "Personal", active: true,
+      activePeriods: [{ start: todayStr(), end: null }] });
     save();
     render();
     showToast("Habit added");
@@ -1323,7 +1242,18 @@ function renderHabitManager() {
   function manageRow(habit, isArchived) {
     var button = el("button", { type: "button" }, [text(isArchived ? "Restore" : "Archive")]);
     button.addEventListener("click", function(){
-      habit.active = isArchived;
+      if (isArchived) {
+        habit.active = true;
+        if (!Array.isArray(habit.activePeriods)) habit.activePeriods = [];
+        habit.activePeriods.push({ start: todayStr(), end: null });
+      } else {
+        habit.active = false;
+        if (!Array.isArray(habit.activePeriods)) habit.activePeriods = [{ start: "0000-01-01", end: todayStr() }];
+        else {
+          var currentPeriod = habit.activePeriods.filter(function(period){ return !period.end; })[0];
+          if (currentPeriod) currentPeriod.end = todayStr();
+        }
+      }
       save();
       render();
       showToast(isArchived ? "Habit restored" : "Habit archived");
@@ -1356,7 +1286,7 @@ function statsForRange(startStr, endStr) {
   Object.keys(state.habits).forEach(function(d) {
     if (d < startStr || d > endStr) return;
     var rec = state.habits[d];
-    var habits = trackedHabits();
+    var habits = habitDefinitionsForDate(d);
     var done = habits.filter(function(h) { return rec[h.id]; }).length;
     if (done > 0) daysLogged++;
     totalChecks += done;
@@ -1382,11 +1312,11 @@ function overallStats() {
   }).length;
   var totalChecks = 0;
   Object.keys(state.habits).forEach(function(d){
-    trackedHabits().forEach(function(h){ if (state.habits[d][h.id]) totalChecks++; });
+    habitDefinitionsForDate(d).forEach(function(h){ if (state.habits[d][h.id]) totalChecks++; });
   });
   var bestStreak = 0;
-  trackedHabits().forEach(function(h){
-    var s = habitStreak(h.id);
+  HABITS.concat(state.customHabits).forEach(function(h){
+    var s = longestHabitStreak(h.id);
     if (s > bestStreak) bestStreak = s;
   });
   return { totalDaysLogged: totalDaysLogged, totalChecks: totalChecks, bestStreak: bestStreak };
@@ -1434,6 +1364,8 @@ function renderTabs() {
   TABS.forEach(function(t){
     var b = el("button", {
       class: "tab" + (view.tab === t.id ? " active" : ""),
+      type: "button",
+      "aria-current": view.tab === t.id ? "page" : "false",
       onclick: function(){ view.tab = t.id; render(); }
     }, [text(t.label)]);
     nav.appendChild(b);
@@ -2043,11 +1975,11 @@ function renderPoints() {
   });
   frag.appendChild(cfgCard);
 
-  // ---- Data backup (independent of online sync) ----
+  // ---- Data backup ----
   var backupCard = el("div", { class: "card" }, [
     el("h2", {}, [text("Data backup")]),
     el("div", { style: "font-size:11.5px;color:var(--text-muted);margin-bottom:12px;line-height:1.6" }, [
-      text("Online sync mirrors your data through this page's Claude connection. If that's ever unreachable, your data on THIS device is still safe locally — but keep a real backup file too, just in case.")
+      text("Your habits, tasks, and progress stay in this browser and are not sent to a shared cloud account. Download a backup to move your data to another device. Restoring a backup replaces the data saved here.")
     ])
   ]);
   var backupBtnRow = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" });
@@ -2133,105 +2065,141 @@ function renderPoints() {
   return frag;
 }
 
+function priorityRank(priority) {
+  return priority === "high" ? 0 : priority === "low" ? 2 : 1;
+}
+
+function taskDueLabel(date) {
+  if (!date) return "";
+  if (date < todayStr()) return "Overdue · " + shortDate(date);
+  if (date === todayStr()) return "Due today";
+  return "Due " + shortDate(date);
+}
+
+function taskOrder(a, b) {
+  var aDue = a.dueDate || "9999-12-31", bDue = b.dueDate || "9999-12-31";
+  if (aDue !== bDue) return aDue < bDue ? -1 : 1;
+  var priorityDiff = priorityRank(a.priority) - priorityRank(b.priority);
+  return priorityDiff || (a.ts || 0) - (b.ts || 0);
+}
+
 function renderTodoPill(td, settled) {
   var checkbox = el("button", {
     class: "todo-checkbox" + (td.done ? " checked" : "") + (settled && td.done ? " muted" : ""),
     type: "button",
     "aria-label": (td.done ? "Mark incomplete: " : "Mark complete: ") + td.text
   }, [text("✓")]);
-
   var textInner = el("span", { class: "todo-text-inner" + (td.done ? " done" : "") }, [
-    text(td.text),
-    el("span", { class: "todo-strike" })
+    text(td.text), el("span", { class: "todo-strike" })
   ]);
   var textWrap = el("div", { class: "todo-text" }, [textInner]);
+  var metadata = el("div", { class: "todo-meta" });
+  if (td.dueDate) {
+    var isOverdue = !td.done && td.dueDate < todayStr();
+    metadata.appendChild(el("span", { class: "todo-tag" + (isOverdue ? " due-overdue" : "") }, [text(taskDueLabel(td.dueDate))]));
+  }
+  if (td.priority && td.priority !== "normal") {
+    metadata.appendChild(el("span", { class: "todo-tag" + (td.priority === "high" ? " priority-high" : "") }, [text(td.priority + " priority")]));
+  }
+  if (metadata.childNodes.length) textWrap.appendChild(metadata);
 
-  var delBtn = el("button", {
-    class: "todo-del",
-    type: "button",
-    "aria-label": "Delete task"
-  }, [text("×")]);
-
+  var editBtn = el("button", { class: "todo-edit", type: "button", "aria-label": "Edit task: " + td.text }, [text("✎")]);
+  var delBtn = el("button", { class: "todo-del", type: "button", "aria-label": "Delete task: " + td.text }, [text("×")]);
+  var actionsWrap = el("div", { class: "todo-actions" }, [editBtn, delBtn]);
   var pill = el("div", {
     class: "todo-pill" + (settled && td.done ? " completed" : "") + (todoLastSettledId && td.id === todoLastSettledId ? " todo-entering" : "")
-  }, [checkbox, textWrap, delBtn]);
-
+  }, [checkbox, textWrap, actionsWrap]);
   if (todoLastSettledId && td.id === todoLastSettledId) todoLastSettledId = null;
 
-  delBtn.addEventListener("click", function(){
-    state.todos = state.todos.filter(function(x){ return x !== td; });
-    save();
-    pill.classList.add("todo-exiting");
-    setTimeout(render, 260);
+  editBtn.addEventListener("click", function(){
+    textWrap.hidden = true;
+    editBtn.hidden = true;
+    var editTitle = el("input", { type: "text", maxlength: "120", value: td.text, "aria-label": "Task title" });
+    var editDate = el("input", { type: "date", value: td.dueDate || "", "aria-label": "Due date" });
+    var editPriority = el("select", { "aria-label": "Priority" }, [
+      el("option", { value: "normal" }, [text("Normal")]),
+      el("option", { value: "high" }, [text("High")]),
+      el("option", { value: "low" }, [text("Low")])
+    ]);
+    editPriority.value = td.priority || "normal";
+    var editor = el("div", { class: "todo-editor" }, [editTitle, el("div", { class: "todo-editor-row" }, [editDate, editPriority])]);
+    var actions = el("div", { class: "todo-editor-actions" });
+    var saveEdit = el("button", { class: "btn", type: "button" }, [text("Save")]);
+    var cancelEdit = el("button", { class: "btn secondary", type: "button" }, [text("Cancel")]);
+    saveEdit.addEventListener("click", function(){
+      var nextTitle = editTitle.value.trim();
+      if (!nextTitle) { showToast("Task title cannot be empty"); editTitle.focus(); return; }
+      td.text = nextTitle;
+      td.dueDate = editDate.value || null;
+      td.priority = editPriority.value;
+      save(); render(); showToast("Task updated");
+    });
+    cancelEdit.addEventListener("click", render);
+    actions.appendChild(saveEdit); actions.appendChild(cancelEdit);
+    editor.appendChild(actions);
+    pill.insertBefore(editor, actionsWrap);
+    editTitle.focus();
   });
 
+  delBtn.addEventListener("click", function(){
+    if (state.focus.taskId === td.id) { state.focus.taskId = null; }
+    state.todos = state.todos.filter(function(x){ return x !== td; });
+    save(); pill.classList.add("todo-exiting"); setTimeout(render, 260); showToast("Task deleted");
+  });
   checkbox.addEventListener("click", function(){
-    if (td.done) {
-      // Unchecking — pull it straight back into the open list
-      td.done = false;
-      save();
-      render();
-      return;
-    }
-    // Checking — draw the strike-through, then settle it into Completed
-    checkbox.classList.add("checked");
-    textInner.classList.add("animating");
+    if (td.done) { td.done = false; delete td.completedAt; save(); render(); return; }
+    checkbox.classList.add("checked"); textInner.classList.add("animating");
     setTimeout(function(){
-      td.done = true;
-      todoLastSettledId = td.id;
-      save();
-      pill.classList.add("todo-exiting");
-      setTimeout(render, 300);
+      td.done = true; td.completedAt = Date.now(); todoLastSettledId = td.id;
+      save(); pill.classList.add("todo-exiting"); setTimeout(render, 300);
     }, 380);
   });
-
   return pill;
 }
 
 function renderTodo() {
   var frag = document.createDocumentFragment();
-
   frag.appendChild(el("div", { class: "todo-heading" }, [text("Tasks")]));
+  var openCount = state.todos.filter(function(t){ return !t.done; }).length;
+  frag.appendChild(el("div", { class: "todo-count" }, [text(openCount + (openCount === 1 ? " task to do" : " tasks to do"))]));
+
+  var composer = el("form", { class: "card todo-composer" });
+  var taskTitle = el("input", { type: "text", maxlength: "120", placeholder: "What do you need to do?", "aria-label": "Task title", required: "required" });
+  var dueDate = el("input", { type: "date", "aria-label": "Due date (optional)" });
+  var priority = el("select", { "aria-label": "Task priority" }, [
+    el("option", { value: "normal" }, [text("Normal priority")]),
+    el("option", { value: "high" }, [text("High priority")]),
+    el("option", { value: "low" }, [text("Low priority")])
+  ]);
+  composer.appendChild(el("label", { class: "field-label" }, [text("Add a task")]));
+  composer.appendChild(taskTitle);
+  composer.appendChild(el("div", { class: "todo-compose-row" }, [dueDate, priority]));
+  composer.appendChild(el("button", { class: "btn", type: "submit" }, [text("Add task")]));
+  composer.addEventListener("submit", function(event){
+    event.preventDefault();
+    var title = taskTitle.value.trim();
+    if (!title) { taskTitle.focus(); return; }
+    state.todos.push({ id: uid(), text: title, done: false, ts: Date.now(), dueDate: dueDate.value || null, priority: priority.value });
+    save(); render(); showToast("Task added");
+  });
+  frag.appendChild(composer);
 
   var list = el("div", { class: "todo-list" });
-  var open = state.todos.filter(function(t){ return !t.done; });
-  var completed = state.todos.filter(function(t){ return t.done; });
-
-  if (state.todos.length === 0) {
-    list.appendChild(el("div", { class: "empty-note" }, [text("No tasks yet — tap + to add one")]));
-  }
-
+  var open = state.todos.filter(function(t){ return !t.done; }).sort(taskOrder);
+  var completed = state.todos.filter(function(t){ return t.done; }).sort(function(a,b){ return (b.completedAt || b.ts || 0) - (a.completedAt || a.ts || 0); });
+  if (state.todos.length === 0) list.appendChild(el("div", { class: "empty-note" }, [text("Start small. Add one clear next action above.")]));
   open.forEach(function(td){ list.appendChild(renderTodoPill(td, false)); });
-
   if (completed.length > 0) {
     var toggle = el("button", {
       class: "todo-completed-toggle" + (view.todoShowCompleted ? " open" : ""),
       type: "button",
+      "aria-expanded": String(!!view.todoShowCompleted),
       onclick: function(){ view.todoShowCompleted = !view.todoShowCompleted; render(); }
-    }, [
-      el("span", { class: "chev" }, [text("⌄")]),
-      text("Completed " + completed.length)
-    ]);
+    }, [el("span", { class: "chev" }, [text("⌄")]), text("Completed " + completed.length)]);
     list.appendChild(toggle);
-    if (view.todoShowCompleted) {
-      completed.forEach(function(td){ list.appendChild(renderTodoPill(td, true)); });
-    }
+    if (view.todoShowCompleted) completed.forEach(function(td){ list.appendChild(renderTodoPill(td, true)); });
   }
-
   frag.appendChild(list);
-
-  var fab = el("button", { class: "todo-fab", type: "button", "aria-label": "Add task" }, [text("+")]);
-  fab.addEventListener("click", function(){
-    var t = window.prompt("Task?");
-    if (t === null) return;
-    t = t.trim();
-    if (!t) { showToast("Enter a task first"); return; }
-    state.todos.push({ id: uid(), text: t, done: false, ts: Date.now() });
-    save();
-    render();
-  });
-  frag.appendChild(fab);
-
   return frag;
 }
 
@@ -2303,7 +2271,6 @@ function tickFocusTimer() {
   if (remaining <= 0) {
     completeFocusSession();
   } else {
-    save();
     if (view.tab === "focus") render();
   }
 }
@@ -2773,7 +2740,16 @@ function render() {
 
 function initTheme() {
   if (state.theme) document.documentElement.setAttribute("data-theme", state.theme);
-  document.getElementById("themeToggle").addEventListener("click", function(){
+  var button = document.getElementById("themeToggle");
+  function updateThemeControl(theme) {
+    var isDark = theme === "dark";
+    button.setAttribute("aria-pressed", String(isDark));
+    button.setAttribute("aria-label", "Switch to " + (isDark ? "light" : "dark") + " theme");
+    button.title = "Switch to " + (isDark ? "light" : "dark") + " theme";
+  }
+  var initialTheme = state.theme || ((window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light");
+  updateThemeControl(initialTheme);
+  button.addEventListener("click", function(){
     var cur = document.documentElement.getAttribute("data-theme");
     var next = cur === "dark" ? "light" : "dark";
     // detect system default to allow a clean toggle
@@ -2783,6 +2759,7 @@ function initTheme() {
     }
     document.documentElement.setAttribute("data-theme", next);
     state.theme = next;
+    updateThemeControl(next);
     save();
   });
 }
@@ -2970,7 +2947,10 @@ function initBgVideo() {
   var v = document.getElementById("bgVideo");
   if (!v) return;
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduce) { v.pause(); return; }
+  var connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  var constrained = (connection && (connection.saveData || /2g|3g/.test(connection.effectiveType || ""))) ||
+    (window.matchMedia && window.matchMedia("(max-width: 700px)").matches);
+  if (reduce || constrained) { v.pause(); return; }
   v.play().catch(function(){});
   document.addEventListener("visibilitychange", function(){
     if (document.hidden) v.pause();
@@ -3001,7 +2981,7 @@ window.addEventListener("orientationchange", fitContentMinHeight);
 load();
 initTheme();
 render();
-initSync();
+initStorageStatus();
 initSwipeNav();
 initBgVideo();
 initFocusTimer();
