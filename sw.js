@@ -1,8 +1,8 @@
-// Simple service worker for To Moon.
+// Simple service worker for Yotsuba.
 // It tries the internet first, so you always get the newest page,
 // and falls back to the saved copy when you are offline.
 
-var CACHE = "to-moon-v2";
+var CACHE = "yotsuba-v3";
 
 self.addEventListener("install", function () {
   self.skipWaiting();

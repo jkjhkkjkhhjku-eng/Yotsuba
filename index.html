@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>To Moon</title>
+<title>Yotsuba</title>
 <meta name="theme-color" content="#050505">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="To Moon">
+<meta name="apple-mobile-web-app-title" content="Yotsuba">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -319,6 +319,10 @@
     border-bottom: 1px solid var(--border);
   }
   .habit-row:last-child { border-bottom: none; }
+  .habit-manager summary { cursor: pointer; color: var(--text-secondary); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  .habit-manager .manager-note { color: var(--text-muted); font-size: 11.5px; line-height: 1.55; margin: 10px 0; }
+  .habit-manage-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 12.5px; }
+  .habit-manage-row button { background: none; border: 1px solid var(--border-strong); color: var(--text-secondary); padding: 6px 9px; cursor: pointer; font: inherit; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
   .habit-check {
     flex: 0 0 auto;
     width: 18px;
@@ -802,7 +806,7 @@
 <div id="app">
   <header class="top">
     <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle theme">◐</button>
-    <h1>To Moon</h1>
+    <h1>Yotsuba</h1>
     <div class="sub">Improve in silence</div>
     <div class="sync-status" id="syncStatus">● Local only</div>
     <nav class="tabs" id="tabs"></nav>
@@ -927,6 +931,7 @@ var REWARDS_DEFAULT = [
 var STORE_KEY = "ayanokoji_tracker_v1";
 var state = {
   habits: {}, metrics: {}, theme: null, myBooks: [],
+  customHabits: [],
   points: { balance: 0, transactions: [] },
   pointsConfig: null,
   missions: [],
@@ -941,6 +946,7 @@ var state = {
 function applyState(data) {
   if (!data) return;
   state.habits = data.habits || {};
+  state.customHabits = Array.isArray(data.customHabits) ? data.customHabits : [];
   state.metrics = data.metrics || {};
   state.theme = data.theme || null;
   state.myBooks = data.myBooks || [];
@@ -994,7 +1000,7 @@ function save() {
 function backupFilename() {
   var d = new Date();
   var stamp = d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
-  return "to-moon-backup-" + stamp + ".json";
+  return "yotsuba-backup-" + stamp + ".json";
 }
 
 function backupPayload() {
@@ -1278,8 +1284,62 @@ function habitStreak(habitId) {
 
 function completionRate(dateStr) {
   var rec = state.habits[dateStr] || {};
-  var done = HABITS.filter(function(h){ return rec[h.id]; }).length;
-  return { done: done, total: HABITS.length };
+  var habits = trackedHabits();
+  var done = habits.filter(function(h){ return rec[h.id]; }).length;
+  return { done: done, total: habits.length };
+}
+
+function trackedHabits() {
+  return HABITS.concat(state.customHabits.filter(function(h){ return h.active !== false; }));
+}
+
+function renderHabitManager() {
+  var active = state.customHabits.filter(function(h){ return h.active !== false; });
+  var archived = state.customHabits.filter(function(h){ return h.active === false; });
+  var details = el("details", { class: "habit-manager" }, [
+    el("summary", {}, [text("Customize your habits")]),
+    el("div", { class: "manager-note" }, [text("Add habits that fit your life. Archiving hides a habit from daily check-ins while keeping its history.")])
+  ]);
+  var title = el("input", { type: "text", maxlength: "60", placeholder: "Habit, e.g. Read for 20 minutes", "aria-label": "New habit" });
+  var area = el("input", { type: "text", maxlength: "40", placeholder: "Area (optional), e.g. Learning", "aria-label": "Habit area" });
+  details.appendChild(el("label", { class: "field-label" }, [text("New habit")]));
+  details.appendChild(title);
+  details.appendChild(el("label", { class: "field-label" }, [text("Area or skill")]));
+  details.appendChild(area);
+  var addButton = el("button", { class: "btn secondary", type: "button" }, [text("Add habit")]);
+  addButton.addEventListener("click", function(){
+    var name = title.value.trim();
+    var category = area.value.trim();
+    if (!name) { showToast("Enter a habit name first"); title.focus(); return; }
+    var duplicate = trackedHabits().some(function(h){ return h.title.toLowerCase() === name.toLowerCase(); });
+    if (duplicate) { showToast("That habit is already on your list"); title.focus(); return; }
+    state.customHabits.push({ id: uid(), title: name, trait: category || "Personal", active: true });
+    save();
+    render();
+    showToast("Habit added");
+  });
+  details.appendChild(addButton);
+
+  function manageRow(habit, isArchived) {
+    var button = el("button", { type: "button" }, [text(isArchived ? "Restore" : "Archive")]);
+    button.addEventListener("click", function(){
+      habit.active = isArchived;
+      save();
+      render();
+      showToast(isArchived ? "Habit restored" : "Habit archived");
+    });
+    return el("div", { class: "habit-manage-row" }, [
+      el("span", {}, [text(habit.title)]), button
+    ]);
+  }
+  active.forEach(function(h){ details.appendChild(manageRow(h, false)); });
+  if (archived.length) {
+    details.appendChild(el("h3", {}, [text("Archived habits")]));
+    archived.forEach(function(h){ details.appendChild(manageRow(h, true)); });
+  }
+  var card = el("div", { class: "card" });
+  card.appendChild(details);
+  return card;
 }
 
 function shiftMonth(ym, delta) {
@@ -1296,11 +1356,12 @@ function statsForRange(startStr, endStr) {
   Object.keys(state.habits).forEach(function(d) {
     if (d < startStr || d > endStr) return;
     var rec = state.habits[d];
-    var done = HABITS.filter(function(h) { return rec[h.id]; }).length;
+    var habits = trackedHabits();
+    var done = habits.filter(function(h) { return rec[h.id]; }).length;
     if (done > 0) daysLogged++;
     totalChecks += done;
     daysWithData++;
-    sumRate += done / HABITS.length;
+    sumRate += habits.length ? done / habits.length : 0;
   });
   var netPoints = 0, earnedPoints = 0, spentPoints = 0;
   state.points.transactions.forEach(function(t) {
@@ -1321,10 +1382,10 @@ function overallStats() {
   }).length;
   var totalChecks = 0;
   Object.keys(state.habits).forEach(function(d){
-    HABITS.forEach(function(h){ if (state.habits[d][h.id]) totalChecks++; });
+    trackedHabits().forEach(function(h){ if (state.habits[d][h.id]) totalChecks++; });
   });
   var bestStreak = 0;
-  HABITS.forEach(function(h){
+  trackedHabits().forEach(function(h){
     var s = habitStreak(h.id);
     if (s > bestStreak) bestStreak = s;
   });
@@ -1455,7 +1516,7 @@ function renderToday() {
   checklistCard.appendChild(dateNav);
   checklistCard.appendChild(el("h2", { style: "margin-top:14px" }, [text(rec.done + " of " + rec.total + " habits done")]));
 
-  HABITS.forEach(function(h){
+  trackedHabits().forEach(function(h){
     var dayRec = habitsForDate(view.selectedDate);
     var checked = !!dayRec[h.id];
     var streak = habitStreak(h.id);
@@ -1492,6 +1553,7 @@ function renderToday() {
     checklistCard.appendChild(row);
   });
   frag.appendChild(checklistCard);
+  frag.appendChild(renderHabitManager());
 
   // ---- Missions: one-off tasks worth Private Points ----
   var missionsCard = el("div", { class: "card" }, [
@@ -1964,7 +2026,7 @@ function renderPoints() {
   numField("Points per metric log (0 = off)", cfg.metricLogPoints, function(v){ cfg.metricLogPoints = v; });
 
   cfgCard.appendChild(el("h3", {}, [text("Per-habit overrides")]));
-  HABITS.forEach(function(h){
+  trackedHabits().forEach(function(h){
     cfgCard.appendChild(el("label", { class: "field-label" }, [text(h.title)]));
     var cur = cfg.habitOverrides[h.id];
     var ov = el("input", { type: "number", step: "1", placeholder: "default (" + cfg.habitPoints + ")", value: (typeof cur === "number" ? String(cur) : "") });
