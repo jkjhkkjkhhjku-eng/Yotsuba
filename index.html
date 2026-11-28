@@ -793,7 +793,7 @@
 </style>
 </head>
 <body>
-<video id="bgVideo" muted loop playsinline preload="none" aria-hidden="true">
+<video id="bgVideo" autoplay muted loop playsinline preload="auto" aria-hidden="true">
   <source src="blackhole.mp4" type="video/mp4">
 </video>
 <div id="bgScrim" aria-hidden="true"></div>
@@ -2947,10 +2947,7 @@ function initBgVideo() {
   var v = document.getElementById("bgVideo");
   if (!v) return;
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-  var constrained = (connection && (connection.saveData || /2g|3g/.test(connection.effectiveType || ""))) ||
-    (window.matchMedia && window.matchMedia("(max-width: 700px)").matches);
-  if (reduce || constrained) { v.pause(); return; }
+  if (reduce) { v.pause(); return; }
   v.play().catch(function(){});
   document.addEventListener("visibilitychange", function(){
     if (document.hidden) v.pause();
